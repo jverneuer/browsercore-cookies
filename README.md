@@ -16,6 +16,8 @@ Parse `Set-Cookie` headers, match cookies against request URLs per RFC 6265 §5 
 - Sockets or transports
 - Browser fingerprints
 
+The jar imposes no size limits and no eviction: cookies accumulate without bound (#36).
+
 ## Install
 
 ```bash
@@ -71,7 +73,7 @@ Everything else conforms (the optional SameSite `context` param, return variance
 | `defaultPath()` | function | RFC 6265 §5.1.4 default path derivation |
 | `sameSiteAllows()` | function | SameSite enforcement decision |
 | `isSameSiteHost()` | function | Same-site host heuristic |
-| `isPublicSuffix()` | function | Public-suffix test against the bundled PSL snapshot |
+| `isPublicSuffix()` | function | Public-suffix test against a curated bundled snapshot of the public suffix list (not the full list) |
 | `registrableDomain()` | function | Registrable domain (eTLD+1); `null` for a public suffix |
 | `serializeJar()` / `deserializeJar()` | function | JSON string (de)serialization of a jar |
 | `assertNever()` | function | Exhaustiveness check for switches |
