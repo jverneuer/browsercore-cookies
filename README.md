@@ -8,7 +8,7 @@ RFC 6265-compliant cookie management: parsing, jar, domain matching, SameSite en
 
 ## Responsibility
 
-Parse `Set-Cookie` headers, match cookies against request URLs per RFC 6265 §5 (domain, path, Secure, expiry) plus RFC 6265bis SameSite, and manage an in-memory cookie jar with serialize/deserialize for persistence. Higher layers (`http1`, `http2`, `fetch`) compose through these exports; this package performs no I/O of its own beyond the optional `saveJar`/`loadJar` module.
+Parse `Set-Cookie` headers, match cookies against request URLs per RFC 6265 §5 (domain, path, Secure, expiry) plus RFC 6265bis SameSite, and manage an in-memory cookie jar with serialize/deserialize for persistence. Higher layers (`fetch`) compose through these exports; this package performs no I/O of its own — `serializeJar`/`deserializeJar` are pure JSON-string helpers.
 
 ## What it does NOT know about
 
@@ -71,17 +71,22 @@ Everything else conforms (the optional SameSite `context` param, return variance
 | `defaultPath()` | function | RFC 6265 §5.1.4 default path derivation |
 | `sameSiteAllows()` | function | SameSite enforcement decision |
 | `isSameSiteHost()` | function | Same-site host heuristic |
-| `saveJar()` / `loadJar()` | function | JSON file persistence |
+| `isPublicSuffix()` | function | Public-suffix test against the bundled PSL snapshot |
+| `registrableDomain()` | function | Registrable domain (eTLD+1); `null` for a public suffix |
+| `serializeJar()` / `deserializeJar()` | function | JSON string (de)serialization of a jar |
 | `assertNever()` | function | Exhaustiveness check for switches |
 | `CookieError` | class | Base typed error (matched on `kind`) |
 | `CookieDomainError` | class | Domain mismatch |
 | `CookieParseError` | class | Unparseable `Set-Cookie` header |
+| `CookiePublicSuffixError` | class | Cookie domain is a public suffix (RFC 6265 §5.3 step 11) |
+| `CookiePrefixError` | class | `__Secure-` / `__Host-` prefix violation (RFC 6265bis §4.1.3) |
+| `CookieSerializationError` | class | Jar serialization / deserialization failure |
 
 ## Dependency graph
 
 ```
 @browsercore/cookies
-  └─ node:fs (persistence only)
+  └─ @browsercore/contracts (type-only re-export)
 ```
 
 No other `@browsercore/*` packages are imported.
