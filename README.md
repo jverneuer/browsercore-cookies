@@ -41,12 +41,12 @@ const cookies = jar.getCookies({
 });
 ```
 
-**Canonical consumer surface (0.2.1).** `CookieJarConsumer`, the minimal jar interface a cookie-consuming client needs (`getCookies(url)` + `setCookie(raw, url)`, nothing else). is declared canonically in `@browsercore/contracts` 0.2.6 (`src/config.ts`) and re-exported from this package; fetch consumes this surface next wave, dropping its direct type dependency on `@browsercore/cookies`. This rich `CookieJar` is the intended structural implementor. Two divergences currently block the direct `const consumer: CookieJarConsumer = jar` assignment (pinned verbatim, with compile proofs and a drift alarm, in `tests/cookie-jar-consumer.test.ts`):
+**Canonical consumer surface.** `CookieJarConsumer` is the minimal jar interface a cookie-consuming client needs (`getCookies(url)` + `setCookie(raw, url)`, nothing else). It is declared canonically in `@browsercore/contracts` (≥ 0.2.6, `src/config.ts`) and re-exported from this package. The rich `CookieJar` does not satisfy it structurally, so a direct `const consumer: CookieJarConsumer = jar` assignment does not compile, and `fetch` consumes the rich `CookieJar` type directly rather than this surface (tracked in #47). Two divergences block the assignment (pinned verbatim, with compile proofs and a drift alarm, in `tests/cookie-jar-consumer.test.ts`):
 
 1. **URL vocabulary**: the consumer passes plain `string` urls; this jar's methods take a parsed `CookieUrl` (callers parse once).
 2. **`expires` representation**: contracts' wire `Cookie` carries `expires?: number` (epoch ms); the rich `Cookie` here carries `expires: Date | undefined`.
 
-Everything else conforms (the optional SameSite `context` param, return variance, and every wire `Cookie` field except `expires`). Neither divergence is fixable with an additive-optional-params-only change to this package, so alignment is a deliberate contracts-0.2.x / cookies-0.3.x decision, and the drift-alarm test fails the typecheck gate the moment an upstream change makes the assignment compile.
+Everything else conforms (the optional SameSite `context` param, return variance, and every wire `Cookie` field except `expires`). Neither divergence is fixable with an additive-optional-params-only change to this package, and the drift-alarm test fails the typecheck gate the moment an upstream change makes the assignment compile.
 
 ## Public API
 
