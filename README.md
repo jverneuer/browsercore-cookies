@@ -8,13 +8,15 @@ RFC 6265-compliant cookie management: parsing, jar, domain matching, SameSite en
 
 ## Responsibility
 
-Parse `Set-Cookie` headers, match cookies against request URLs per RFC 6265 §5 (domain, path, Secure, expiry) plus RFC 6265bis SameSite, and manage an in-memory cookie jar with serialize/deserialize for persistence. Higher layers (`http1`, `http2`, `fetch`) compose through these exports; this package performs no I/O of its own beyond the optional `saveJar`/`loadJar` module.
+Parse `Set-Cookie` headers, match cookies against request URLs per RFC 6265 §5 (domain, path, Secure, expiry) plus RFC 6265bis SameSite, and manage an in-memory cookie jar with serialize/deserialize for persistence. Higher layers (`fetch`) compose through these exports; this package performs no I/O of its own — `serializeJar`/`deserializeJar` are pure JSON-string helpers.
 
 ## What it does NOT know about
 
 - HTTP request/response serialization
 - Sockets or transports
 - Browser fingerprints
+
+The jar imposes no size limits and no eviction: cookies accumulate without bound (#36).
 
 ## Install
 
@@ -41,12 +43,12 @@ const cookies = jar.getCookies({
 });
 ```
 
-**Canonical consumer surface (0.2.1).** `CookieJarConsumer`, the minimal jar interface a cookie-consuming client needs (`getCookies(url)` + `setCookie(raw, url)`, nothing else). is declared canonically in `@browsercore/contracts` 0.2.6 (`src/config.ts`) and re-exported from this package; fetch consumes this surface next wave, dropping its direct type dependency on `@browsercore/cookies`. This rich `CookieJar` is the intended structural implementor. Two divergences currently block the direct `const consumer: CookieJarConsumer = jar` assignment (pinned verbatim, with compile proofs and a drift alarm, in `tests/cookie-jar-consumer.test.ts`):
+**Canonical consumer surface.** `CookieJarConsumer` is the minimal jar interface a cookie-consuming client needs (`getCookies(url)` + `setCookie(raw, url)`, nothing else). It is declared canonically in `@browsercore/contracts` (≥ 0.2.6, `src/config.ts`) and re-exported from this package. The rich `CookieJar` does not satisfy it structurally, so a direct `const consumer: CookieJarConsumer = jar` assignment does not compile, and `fetch` consumes the rich `CookieJar` type directly rather than this surface (tracked in #47). Two divergences block the assignment (pinned verbatim, with compile proofs and a drift alarm, in `tests/cookie-jar-consumer.test.ts`):
 
 1. **URL vocabulary**: the consumer passes plain `string` urls; this jar's methods take a parsed `CookieUrl` (callers parse once).
 2. **`expires` representation**: contracts' wire `Cookie` carries `expires?: number` (epoch ms); the rich `Cookie` here carries `expires: Date | undefined`.
 
-Everything else conforms (the optional SameSite `context` param, return variance, and every wire `Cookie` field except `expires`). Neither divergence is fixable with an additive-optional-params-only change to this package, so alignment is a deliberate contracts-0.2.x / cookies-0.3.x decision, and the drift-alarm test fails the typecheck gate the moment an upstream change makes the assignment compile.
+Everything else conforms (the optional SameSite `context` param, return variance, and every wire `Cookie` field except `expires`). Neither divergence is fixable with an additive-optional-params-only change to this package, and the drift-alarm test fails the typecheck gate the moment an upstream change makes the assignment compile.
 
 ## Public API
 
@@ -71,17 +73,22 @@ Everything else conforms (the optional SameSite `context` param, return variance
 | `defaultPath()` | function | RFC 6265 §5.1.4 default path derivation |
 | `sameSiteAllows()` | function | SameSite enforcement decision |
 | `isSameSiteHost()` | function | Same-site host heuristic |
-| `saveJar()` / `loadJar()` | function | JSON file persistence |
+| `isPublicSuffix()` | function | Public-suffix test against a curated bundled snapshot of the public suffix list (not the full list) |
+| `registrableDomain()` | function | Registrable domain (eTLD+1); `null` for a public suffix |
+| `serializeJar()` / `deserializeJar()` | function | JSON string (de)serialization of a jar |
 | `assertNever()` | function | Exhaustiveness check for switches |
 | `CookieError` | class | Base typed error (matched on `kind`) |
 | `CookieDomainError` | class | Domain mismatch |
 | `CookieParseError` | class | Unparseable `Set-Cookie` header |
+| `CookiePublicSuffixError` | class | Cookie domain is a public suffix (RFC 6265 §5.3 step 11) |
+| `CookiePrefixError` | class | `__Secure-` / `__Host-` prefix violation (RFC 6265bis §4.1.3) |
+| `CookieSerializationError` | class | Jar serialization / deserialization failure |
 
 ## Dependency graph
 
 ```
 @browsercore/cookies
-  └─ node:fs (persistence only)
+  └─ @browsercore/contracts (type-only re-export)
 ```
 
 No other `@browsercore/*` packages are imported.
