@@ -6,8 +6,9 @@
  * domain-mismatch acceptance path for subdomains, and no-op operations.
  */
 
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { createCookieJar, CookieDomainError } from "../src/index.js";
+import { JarSchema } from "../src/schemas.js";
 import type { CookieUrl } from "../src/types.js";
 
 const exampleUrl: CookieUrl = {
@@ -60,13 +61,17 @@ describe("cookie jar — expired-cookie eviction on read", () => {
         expect(cookies.map((c) => c.name)).toEqual(["alive"]);
     });
 
-    it("a cookie that expires between requests disappears on the next read", async () => {
+    it("a cookie that expires between requests disappears on the next read", () => {
         const jar = createCookieJar();
         jar.setCookie("short=1; Max-Age=1", exampleUrl);
         expect(jar.getCookies(exampleUrl)).toHaveLength(1);
 
-        // Wait past the Max-Age so it is expired on the next evaluation.
-        await new Promise((resolve) => setTimeout(resolve, 1100));
+        // Max-Age counts from creationTime, so rewinding the stored creationTime
+        // past the 1s window expires the cookie without waiting on the wall clock.
+        const snapshot = JarSchema.parse(JSON.parse(jar.serialize()));
+        const expired = snapshot.entries.map((entry) => ({ ...entry, creationTime: entry.creationTime - 2000 }));
+        jar.deserialize(JSON.stringify({ entries: expired }));
+
         expect(jar.getCookies(exampleUrl)).toHaveLength(0);
     });
 });
@@ -195,37 +200,42 @@ describe("cookie jar — domain-mismatch handling variants", () => {
 });
 
 describe("cookie jar — lastAccessTime tracking", () => {
-    it("updates lastAccessTime when a cookie is matched by getCookies", async () => {
-        const jar = createCookieJar();
-        jar.setCookie("a=1", exampleUrl);
+    it("updates lastAccessTime when a cookie is matched by getCookies", () => {
+        // The jar draws Date.now() inside getCookies; the fake clock pins both
+        // reads to exact, deterministic values.
+        vi.useFakeTimers({ toFake: ["Date"] });
+        try {
+            vi.setSystemTime(1000);
+            const jar = createCookieJar();
+            jar.setCookie("a=1", exampleUrl);
+            expect(jar.getCookies(exampleUrl)[0]?.lastAccessTime).toBe(1000);
 
-        const before = jar.getCookies(exampleUrl)[0];
-        expect(before).toBeDefined();
-        const initialAccess = before!.lastAccessTime;
-
-        // Wait a tick so the timestamp advances (ms resolution).
-        await new Promise((resolve) => setTimeout(resolve, 2));
-
-        const after = jar.getCookies(exampleUrl)[0];
-        expect(after).toBeDefined();
-        expect(after!.lastAccessTime).toBeGreaterThan(initialAccess);
+            vi.setSystemTime(2000);
+            expect(jar.getCookies(exampleUrl)[0]?.lastAccessTime).toBe(2000);
+        } finally {
+            vi.useRealTimers();
+        }
     });
 
     it("does not update lastAccessTime for non-matching cookies", () => {
-        const jar = createCookieJar();
-        jar.setCookie("a=1; Path=/api", { ...exampleUrl, pathname: "/api" });
+        vi.useFakeTimers({ toFake: ["Date"] });
+        try {
+            vi.setSystemTime(1000);
+            const jar = createCookieJar();
+            jar.setCookie("a=1; Path=/api", { ...exampleUrl, pathname: "/api" });
 
-        const before = jar.getCookies({ ...exampleUrl, pathname: "/api" })[0];
-        expect(before).toBeDefined();
-        const initialAccess = before!.lastAccessTime;
+            // Advance the clock, then request a path that does NOT match /api.
+            vi.setSystemTime(5000);
+            jar.getCookies({ ...exampleUrl, pathname: "/other" });
 
-        // Request a path that does NOT match /api.
-        jar.getCookies({ ...exampleUrl, pathname: "/other" });
-
-        // Re-read the cookie; its lastAccessTime must be unchanged.
-        const after = jar.getCookies({ ...exampleUrl, pathname: "/api" })[0];
-        expect(after).toBeDefined();
-        expect(after!.lastAccessTime).toBe(initialAccess);
+            // The stored timestamp is observed through serialize(): a matching
+            // getCookies re-read would restamp the very value under test, and a
+            // spurious stamp during the non-matching read would carry 5000.
+            const stored = JarSchema.parse(JSON.parse(jar.serialize())).entries[0];
+            expect(stored?.lastAccessTime).toBe(1000);
+        } finally {
+            vi.useRealTimers();
+        }
     });
 });
 
